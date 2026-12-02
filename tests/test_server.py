@@ -467,6 +467,198 @@ class TestRegexTimeBudget:
         assert server._regex_timeout() == expected
 
 
+# ---------------------------------------------------------------- stats and health
+
+
+def make_stats(cgroup="v2"):
+    mem_stats = {"inactive_file": 20_000_000} if cgroup == "v2" else {"total_inactive_file": 20_000_000}
+    return {
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 2_000_000_000},
+            "system_cpu_usage": 120_000_000_000,
+            "online_cpus": 4,
+        },
+        "precpu_stats": {"cpu_usage": {"total_usage": 1_000_000_000}, "system_cpu_usage": 100_000_000_000},
+        "memory_stats": {"usage": 120_000_000, "limit": 1_000_000_000, "stats": mem_stats},
+        "networks": {"eth0": {"rx_bytes": 1000, "tx_bytes": 400}, "eth1": {"rx_bytes": 24, "tx_bytes": 0}},
+        "blkio_stats": {
+            "io_service_bytes_recursive": [
+                {"op": "read", "value": 4096},
+                {"op": "write", "value": 8192},
+                {"op": "Read", "value": 4},
+            ]
+        },
+        "pids_stats": {"current": 7},
+    }
+
+
+class TestStatsSummary:
+    @pytest.mark.parametrize("cgroup", ["v1", "v2"])
+    def test_matches_docker_cli_arithmetic(self, cgroup):
+        out = server.summarize_stats(make_stats(cgroup))
+        # cpu: 1e9 / 20e9 * 4 CPUs * 100
+        assert out["cpu_percent"] == 20.0
+        assert out["online_cpus"] == 4
+        # memory excludes inactive file cache: 120 MB - 20 MB
+        assert out["memory_usage_bytes"] == 100_000_000
+        assert out["memory_percent"] == 10.0
+        assert (out["network_rx_bytes"], out["network_tx_bytes"]) == (1024, 400)
+        assert (out["block_read_bytes"], out["block_write_bytes"]) == (4100, 8192)
+        assert out["pids"] == 7
+
+    def test_stopped_container_has_no_cpu_percent(self):
+        out = server.summarize_stats({"cpu_stats": {}, "precpu_stats": {}, "memory_stats": {}})
+        assert out["cpu_percent"] is None
+        assert out["memory_usage_bytes"] is None
+        assert out["memory_percent"] is None
+        assert out["network_rx_bytes"] == 0
+
+    def test_online_cpus_falls_back_to_percpu_count(self):
+        raw = make_stats()
+        del raw["cpu_stats"]["online_cpus"]
+        raw["cpu_stats"]["cpu_usage"]["percpu_usage"] = [1, 1]
+        assert server.summarize_stats(raw)["cpu_percent"] == 10.0
+
+
+class TestStatsAndHealthTools:
+    def test_stats_takes_one_sample_and_mutates_nothing(self, client):
+        container = make_container()
+        container.stats.return_value = make_stats()
+        client.containers.get.return_value = container
+
+        out = server.container_stats("web-api")
+
+        assert out["ok"] is True
+        assert out["stats"]["cpu_percent"] == 20.0
+        container.stats.assert_called_once_with(stream=False)
+        container.restart.assert_not_called()
+        container.stop.assert_not_called()
+
+    def test_health_returns_newest_checks_first_and_truncates_output(self, client):
+        checks = [{"Start": f"t{i}", "End": f"t{i}", "ExitCode": i % 2, "Output": "x" * 2000} for i in range(8)]
+        attrs = {"State": {"Health": {"Status": "unhealthy", "FailingStreak": 3, "Log": checks}}}
+        client.containers.get.return_value = make_container(attrs=attrs)
+
+        out = server.container_health("web-api")
+
+        health = out["health"]
+        assert health["configured"] is True
+        assert health["status"] == "unhealthy"
+        assert health["failing_streak"] == 3
+        assert [c["start"] for c in health["recent_checks"]] == ["t7", "t6", "t5", "t4", "t3"]
+        assert all(len(c["output"]) == server.MAX_HEALTH_OUTPUT_CHARS for c in health["recent_checks"])
+
+    def test_health_without_healthcheck(self, client):
+        client.containers.get.return_value = make_container(attrs={"State": {"Status": "running"}})
+        health = server.container_health("web-api")["health"]
+        assert health == {"configured": False, "status": None, "failing_streak": None, "recent_checks": []}
+
+    @pytest.mark.parametrize("tool", ["container_stats", "container_health"])
+    def test_invalid_ref_never_reaches_docker(self, tool, client):
+        out = getattr(server, tool)("../etc; rm -rf /")
+        assert out["error"]["code"] == "invalid_container_ref"
+        client.containers.get.assert_not_called()
+
+    @pytest.mark.parametrize("tool", ["container_stats", "container_health"])
+    def test_missing_container_is_structured_error(self, tool, client):
+        client.containers.get.side_effect = NotFound("gone")
+        assert getattr(server, tool)("ghost")["error"]["code"] == "not_found"
+
+
+# ---------------------------------------------------------------- images, compose, events
+
+
+def make_image(short_id, tags, size=1000):
+    img = MagicMock()
+    img.short_id = short_id
+    img.tags = tags
+    img.attrs = {"Size": size, "Created": "2026-11-01T00:00:00Z"}
+    return img
+
+
+def compose_container(name, project, service, status="running", health=None):
+    state = {"Health": {"Status": health}} if health else {}
+    labels = {"com.docker.compose.project": project, "com.docker.compose.service": service}
+    return make_container(name=name, status=status, attrs={"State": state, "Config": {"Labels": labels}})
+
+
+class TestImagesComposeEvents:
+    def test_list_images(self, client):
+        client.images.list.return_value = [make_image("sha256:aaa", ["nginx:alpine"], 50), make_image("sha256:bbb", [])]
+        out = server.list_images()
+        assert out["ok"] is True
+        assert out["total"] == 2 and out["truncated"] is False
+        assert out["images"][0] == {
+            "id": "sha256:aaa",
+            "tags": ["nginx:alpine"],
+            "size_bytes": 50,
+            "created": "2026-11-01T00:00:00Z",
+        }
+        client.images.remove.assert_not_called()
+
+    def test_list_images_caps_output(self, client):
+        client.images.list.return_value = [make_image(f"id{i}", []) for i in range(server.MAX_IMAGES + 3)]
+        out = server.list_images()
+        assert len(out["images"]) == server.MAX_IMAGES
+        assert out["total"] == server.MAX_IMAGES + 3 and out["truncated"] is True
+
+    def test_compose_projects_grouped_by_project_and_service(self, client):
+        client.containers.list.return_value = [
+            compose_container("shop-web-1", "shop", "web", health="healthy"),
+            compose_container("shop-web-2", "shop", "web", status="exited"),
+            compose_container("shop-db-1", "shop", "db"),
+            compose_container("blog-app-1", "blog", "app"),
+        ]
+        out = server.list_compose_projects()
+        client.containers.list.assert_called_once_with(all=True, filters={"label": "com.docker.compose.project"})
+        assert [p["project"] for p in out["projects"]] == ["blog", "shop"]
+        shop = out["projects"][1]
+        assert shop["status_counts"] == {"running": 2, "exited": 1}
+        assert [c["name"] for c in shop["services"]["web"]] == ["shop-web-1", "shop-web-2"]
+        assert shop["services"]["web"][0]["health"] == "healthy"
+
+    def test_events_newest_first_and_exec_commands_stripped(self, client):
+        def ev(action, name, t, **attrs):
+            return {"Action": action, "timeNano": t * 10**9, "Actor": {"Attributes": {"name": name, **attrs}}}
+
+        client.events.return_value = iter(
+            [
+                ev("start", "web-api", 1_800_000_000, image="nginx"),
+                ev("exec_start: sh -c PGPASSWORD=hunter2 psql", "web-api", 1_800_000_010),
+                ev("die", "web-api", 1_800_000_020, exitCode="137", signal="9"),
+            ]
+        )
+        out = server.container_events(since_minutes=30, container="web-api")
+        assert [e["action"] for e in out["events"]] == ["die", "exec_start", "start"]
+        assert "hunter2" not in str(out)
+        assert out["events"][0]["exit_code"] == "137"
+        assert out["events"][0]["time"] == "2027-01-15T08:00:20Z"
+        kwargs = client.events.call_args.kwargs
+        assert kwargs["filters"] == {"type": "container", "container": "web-api"}
+        assert kwargs["until"] - kwargs["since"] == 30 * 60
+        assert kwargs["decode"] is True
+
+    @pytest.mark.parametrize("given, used", [(0, 1), (-5, 1), (99999, 1440), (60, 60)])
+    def test_event_window_is_clamped(self, client, given, used):
+        client.events.return_value = iter([])
+        assert server.container_events(since_minutes=given)["since_minutes"] == used
+
+    def test_events_reject_bad_input_before_docker(self, client):
+        assert server.container_events(container="../x")["error"]["code"] == "invalid_container_ref"
+        assert server.container_events(since_minutes="soon")["error"]["code"] == "invalid_argument"
+        client.events.assert_not_called()
+
+    def test_events_capped(self, client):
+        client.events.return_value = iter(
+            [
+                {"Action": "start", "time": i, "Actor": {"Attributes": {"name": "x"}}}
+                for i in range(server.MAX_EVENTS + 5)
+            ]
+        )
+        out = server.container_events()
+        assert len(out["events"]) == server.MAX_EVENTS and out["truncated"] is True
+
+
 # ---------------------------------------------------------------- MCP registration
 
 
@@ -479,4 +671,9 @@ def test_all_tools_registered():
         "inspect_container",
         "get_container_logs",
         "safe_restart_container",
+        "container_stats",
+        "container_health",
+        "list_images",
+        "list_compose_projects",
+        "container_events",
     }
