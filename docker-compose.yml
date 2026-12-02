@@ -20,6 +20,9 @@ services:
         APP_GID: "10001"
         DOCKER_GID: "${DOCKER_GID:-999}"
     image: docker-mcp-guardian:latest
+    # Run as the app user directly: with cap_drop ALL the entrypoint cannot switch users,
+    # so the socket group comes from group_add below instead.
+    user: "10001:10001"
     stdin_open: true   # MCP stdio transport
     tty: false         # a TTY would corrupt the JSON-RPC stream
     read_only: true
