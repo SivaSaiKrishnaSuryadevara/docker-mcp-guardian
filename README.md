@@ -6,6 +6,15 @@ A security-hardened Model Context Protocol (MCP) server written in Python with F
 
 [![CI](https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/actions/workflows/ci.yml/badge.svg)](https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![PyPI](https://img.shields.io/pypi/v/docker-mcp-guardian)](https://pypi.org/project/docker-mcp-guardian/)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-listed-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=docker-mcp-guardian)
+
+[![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=docker-guardian&config=%7B%22type%22%3A%22stdio%22%2C%22command%22%3A%22docker%22%2C%22args%22%3A%5B%22run%22%2C%22--rm%22%2C%22-i%22%2C%22-v%22%2C%22%2Fvar%2Frun%2Fdocker.sock%3A%2Fvar%2Frun%2Fdocker.sock%22%2C%22-e%22%2C%22GUARDIAN_ALLOW_ROOTFUL%22%2C%22ghcr.io%2Fsivasaikrishnasuryadevara%2Fdocker-mcp-guardian%3Alatest%22%5D%2C%22env%22%3A%7B%22GUARDIAN_ALLOW_ROOTFUL%22%3A%22true%22%7D%7D)
+[<img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Install in Cursor" height="20">](https://cursor.com/en/install-mcp?name=docker-guardian&config=eyJjb21tYW5kIjoiZG9ja2VyIiwiYXJncyI6WyJydW4iLCItLXJtIiwiLWkiLCItdiIsIi92YXIvcnVuL2RvY2tlci5zb2NrOi92YXIvcnVuL2RvY2tlci5zb2NrIiwiLWUiLCJHVUFSRElBTl9BTExPV19ST09URlVMIiwiZ2hjci5pby9zaXZhc2Fpa3Jpc2huYXN1cnlhZGV2YXJhL2RvY2tlci1tY3AtZ3VhcmRpYW46bGF0ZXN0Il0sImVudiI6eyJHVUFSRElBTl9BTExPV19ST09URlVMIjoidHJ1ZSJ9fQ%3D%3D)
+
+![docker-mcp-guardian demo: an agent lists and inspects containers with secrets redacted; restarts are refused in read-only mode and for protected containers](docs/demo/demo.gif)
+
+The install buttons add the signed container with the Docker socket mounted; that works with Docker Desktop and rootful Docker on Linux. For `uvx` or rootless Docker, see [Quickstart](#quickstart).
 
 ## Core Capabilities & Safeguards
 
