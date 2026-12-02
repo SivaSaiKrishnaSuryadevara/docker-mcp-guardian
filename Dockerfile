@@ -38,5 +38,8 @@ ENV PATH="/opt/venv/bin:$PATH" \
 
 USER ${APP_UID}:${APP_GID}
 
+# Ownership marker for the official MCP Registry (registry.modelcontextprotocol.io).
+LABEL io.modelcontextprotocol.server.name="io.github.SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
+
 # stdio transport: the MCP client launches this with `docker run -i`.
 ENTRYPOINT ["python", "/app/server.py"]

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.SivaSaiKrishnaSuryadevara/docker-mcp-guardian",
+  "title": "Docker MCP Guardian",
+  "description": "Read-only-by-default Docker MCP server: inspect, logs and gated restarts with secret redaction.",
+  "repository": {
+    "url": "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/sivasaikrishnasuryadevara/docker-mcp-guardian:0.1.0",
+      "runtimeHint": "docker",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--rm"
+        },
+        {
+          "type": "named",
+          "name": "-i"
+        },
+        {
+          "type": "named",
+          "name": "-v",
+          "value": "/var/run/docker.sock:/var/run/docker.sock"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "DOCKER_HOST",
+          "description": "Docker endpoint inside the container",
+          "default": "unix:///var/run/docker.sock"
+        },
+        {
+          "name": "GUARDIAN_ALLOW_WRITE",
+          "description": "Set to true to enable safe_restart_container (read-only by default)",
+          "default": "false"
+        },
+        {
+          "name": "GUARDIAN_DOCKER_TIMEOUT",
+          "description": "Seconds before any Docker API call times out",
+          "default": "5"
+        }
+      ]
+    }
+  ]
+}
