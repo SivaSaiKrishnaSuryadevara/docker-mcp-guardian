@@ -1,5 +1,7 @@
 # Docker MCP Guardian
 
+<!-- mcp-name: io.github.SivaSaiKrishnaSuryadevara/docker-mcp-guardian -->
+
 A security-hardened Model Context Protocol (MCP) server written in Python with FastMCP that connects local LLM agents (Claude Desktop, Claude Code) to the Docker daemon with strict zero-trust boundaries.
 
 [![CI](https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/actions/workflows/ci.yml/badge.svg)](https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/actions)
@@ -18,9 +20,46 @@ A security-hardened Model Context Protocol (MCP) server written in Python with F
 ### Prerequisites
 - Python 3.10+
 - Docker Engine / Docker Desktop
-- `mcp>=1.0.0,<2` (pinned to FastMCP API)
+- [uv](https://docs.astral.sh/uv/) for the one-line install, or Docker to run the container
 
-### Local Installation
+### Install with uvx (recommended)
+
+`uvx` downloads and runs the latest release from [PyPI](https://pypi.org/project/docker-mcp-guardian/); there is nothing to clone. Set `DOCKER_HOST` to your Docker socket (see [Docker endpoint resolution](#docker-endpoint-resolution)):
+
+```bash
+# Claude Code, with Docker Desktop on macOS
+claude mcp add docker-guardian -e DOCKER_HOST="unix://$HOME/.docker/run/docker.sock" -- uvx docker-mcp-guardian
+
+# Claude Code, with rootless Docker on Linux
+claude mcp add docker-guardian -e DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock" -- uvx docker-mcp-guardian
+```
+
+Claude Desktop, Cursor and other clients (`mcpServers` in their JSON config; write the socket path literally):
+
+```json
+{
+  "mcpServers": {
+    "docker-guardian": {
+      "command": "uvx",
+      "args": ["docker-mcp-guardian"],
+      "env": { "DOCKER_HOST": "unix:///Users/you/.docker/run/docker.sock" }
+    }
+  }
+}
+```
+
+### Run the container
+
+The signed image from GHCR finds the mounted socket's group on its own:
+
+```bash
+claude mcp add docker-guardian -- docker run --rm -i \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e GUARDIAN_ALLOW_ROOTFUL=true \
+  ghcr.io/sivasaikrishnasuryadevara/docker-mcp-guardian:latest
+```
+
+### Install from source
 ```bash
 git clone https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian.git
 cd docker-mcp-guardian
@@ -28,10 +67,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pytest tests/ -v
-```
 
-### Connect to Claude Code
-```bash
+# connect it to Claude Code
 claude mcp add docker-guardian -- "$PWD/.venv/bin/python" "$PWD/server.py"
 ```
 

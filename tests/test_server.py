@@ -12,7 +12,7 @@ from requests.exceptions import ReadTimeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import server  # noqa: E402
+from docker_mcp_guardian import server  # noqa: E402
 
 
 def make_container(name="web-api", status="running", logs=b"", attrs=None):
