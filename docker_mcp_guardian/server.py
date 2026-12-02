@@ -34,6 +34,11 @@ CONTAINER_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 MAX_TAIL = 5000
 MAX_RETURNED_LINES = 500
 MAX_REGEX_LENGTH = 512
+MAX_IMAGES = 500
+MAX_EVENTS = 200
+MAX_EVENT_WINDOW_MINUTES = 1440
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
+COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
 
 mcp = FastMCP("docker-mcp-guardian")
 
@@ -323,6 +328,45 @@ def summarize_health(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def summarize_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Keep the fields an agent needs from a Docker container event.
+
+    Exec events carry the full command line in their action (``exec_start: sh -c ...``),
+    which can contain credentials, so only the action name is kept for those. Actor
+    attributes are reduced to name, image, exit code and signal; labels are dropped.
+    """
+    action = str(event.get("Action") or event.get("status") or "")
+    if action.startswith("exec_"):
+        action = action.split(":", 1)[0]
+    attrs = (event.get("Actor") or {}).get("Attributes") or {}
+    ts = event.get("timeNano")
+    return {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts / 1e9 if ts else event.get("time", 0))),
+        "action": action,
+        "container": attrs.get("name"),
+        "image": attrs.get("image"),
+        "exit_code": attrs.get("exitCode"),
+        "signal": attrs.get("signal"),
+    }
+
+
+def group_compose_projects(containers: list[Any]) -> list[dict[str, Any]]:
+    """Group containers by Compose project and service, with per-project status counts."""
+    projects: dict[str, dict[str, Any]] = {}
+    for obj in containers:
+        labels = ((obj.attrs or {}).get("Config") or {}).get("Labels") or {}
+        project = labels.get(COMPOSE_PROJECT_LABEL)
+        if not project:
+            continue
+        entry = projects.setdefault(project, {"project": project, "services": {}, "status_counts": {}})
+        state = (obj.attrs or {}).get("State") or {}
+        entry["services"].setdefault(labels.get(COMPOSE_SERVICE_LABEL) or "(none)", []).append(
+            {"name": obj.name, "status": obj.status, "health": (state.get("Health") or {}).get("Status")}
+        )
+        entry["status_counts"][obj.status] = entry["status_counts"].get(obj.status, 0) + 1
+    return sorted(projects.values(), key=lambda p: p["project"])
+
+
 def _summarize(container) -> dict[str, Any]:
     attrs = container.attrs or {}
     state = attrs.get("State", {})
@@ -450,6 +494,69 @@ def container_health(container: str) -> dict[str, Any]:
         obj = c.containers.get(container)
         state = (obj.attrs or {}).get("State", {})
         return {"ok": True, "container": obj.name, "status": obj.status, "health": summarize_health(state)}
+
+    return _run(action)
+
+
+@mcp.tool()
+def list_images() -> dict[str, Any]:
+    """List local images with tags, size and creation time (up to 500). Read-only."""
+
+    def action(c):
+        images = c.images.list()
+        rows = [
+            {
+                "id": img.short_id,
+                "tags": img.tags,
+                "size_bytes": (img.attrs or {}).get("Size"),
+                "created": (img.attrs or {}).get("Created"),
+            }
+            for img in images[:MAX_IMAGES]
+        ]
+        return {"ok": True, "images": rows, "total": len(images), "truncated": len(images) > MAX_IMAGES}
+
+    return _run(action)
+
+
+@mcp.tool()
+def list_compose_projects() -> dict[str, Any]:
+    """Containers grouped by Docker Compose project and service, with status counts. Read-only."""
+    return _run(
+        lambda c: {
+            "ok": True,
+            "projects": group_compose_projects(c.containers.list(all=True, filters={"label": COMPOSE_PROJECT_LABEL})),
+        }
+    )
+
+
+@mcp.tool()
+def container_events(since_minutes: int = 15, container: str | None = None) -> dict[str, Any]:
+    """Recent container events (start, die, oom, health_status, restart...), newest first, max 200. Read-only.
+
+    since_minutes is clamped to 1-1440. Exec events report the action only, never the command.
+    """
+    if container is not None and (bad := _validate_ref(container)):
+        return bad
+    try:
+        minutes = min(max(int(since_minutes), 1), MAX_EVENT_WINDOW_MINUTES)
+    except (TypeError, ValueError):
+        return _error("invalid_argument", "since_minutes must be an integer.")
+
+    def action(c):
+        now = int(time.time())
+        filters: dict[str, Any] = {"type": "container"}
+        if container is not None:
+            filters["container"] = container
+        events = [
+            summarize_event(e) for e in c.events(since=now - minutes * 60, until=now, filters=filters, decode=True)
+        ]
+        events.reverse()
+        return {
+            "ok": True,
+            "since_minutes": minutes,
+            "events": events[:MAX_EVENTS],
+            "truncated": len(events) > MAX_EVENTS,
+        }
 
     return _run(action)
 
