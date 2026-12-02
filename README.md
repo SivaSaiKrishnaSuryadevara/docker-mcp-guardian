@@ -30,6 +30,21 @@ The install buttons add the signed container with the Docker socket mounted; tha
 | `container_events` | Recent container events (start, die, OOM, health changes), newest first; exec events report the action only, never the command | No |
 | `safe_restart_container` | Restarts a container only when `GUARDIAN_ALLOW_WRITE=true` and the name passes the deny/allow lists | Yes, gated |
 
+## How it compares
+
+Ways to let an agent see Docker, and what each one allows. This is what each option is for, not a scoreboard.
+
+| | Raw socket or Docker CLI server | [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) | Docker MCP Guardian |
+|---|---|---|---|
+| What it is | The agent runs any `docker` command or API call | A proxy that allows or blocks Docker API endpoint groups | An MCP server with nine fixed tools |
+| Can the agent start, stop, exec or delete? | Yes, anything the socket allows | Only the endpoint groups you enable | No. Only a gated restart, off by default |
+| Environment variable values | Returned in full by `inspect` | Returned in full | Keys only; values withheld |
+| Exec command lines in events | Returned | Returned | Action name only |
+| Protected containers | No | No | Deny and allow lists on the daemon-resolved name |
+| Best for | Trusted, interactive use | A hard API boundary for any client | Giving an agent visibility without handing it control |
+
+The two can be combined: point `DOCKER_HOST` at a socket proxy that allows only the container and image endpoints, and Guardian's limits apply on top of the proxy's.
+
 ## Core Capabilities & Safeguards
 
 - **Read-Only by Default:** Mutation tools (`safe_restart_container`) reject calls before touching the Docker socket unless `GUARDIAN_ALLOW_WRITE=true` is explicitly set.
@@ -161,6 +176,20 @@ DOCKER_HOST=unix:///run/user/1000/docker.sock docker info --format '{{.SecurityO
 ```
 
 On the first tool call, Guardian logs the endpoint it chose to stderr, for example `Using Docker endpoint unix:///run/user/1000/docker.sock (DOCKER_HOST is set).`
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `docker_socket_unresolved` | No socket Guardian may use was found. Set `DOCKER_HOST` (see [Docker endpoint resolution](#docker-endpoint-resolution)), or `GUARDIAN_ALLOW_ROOTFUL=true` to use `/var/run/docker.sock` |
+| `daemon_unavailable` with `Permission denied` (uvx or source install) | Your user cannot open the socket. Add it to the `docker` group, use rootless Docker, or point `DOCKER_HOST` at Docker Desktop's socket |
+| `daemon_unavailable` with `No such file or directory` | The path in `DOCKER_HOST` does not exist. Docker Desktop on macOS: `unix://$HOME/.docker/run/docker.sock`. Colima: `unix://$HOME/.colima/default/docker.sock`. Rootless Linux: `unix:///run/user/<uid>/docker.sock` |
+| Works in a terminal but not in the MCP client | Clients start servers with a reduced environment and do not expand `$HOME` or `$XDG_RUNTIME_DIR`. Write the socket path literally in the client's `env` |
+| Container exits with `cannot drop to UID 10001` | It was started with `--cap-drop ALL` and no `--user`. Add `--user 10001:10001 --group-add <socket GID>` |
+| `forbidden` on `safe_restart_container` | Expected in read-only mode. Set `GUARDIAN_ALLOW_WRITE=true`, and check that the name does not match `GUARDIAN_RESTART_DENY_REGEX` |
+| `regex_timeout` from `get_container_logs` | The anomaly pattern took longer than `GUARDIAN_REGEX_TIMEOUT`. Use a simpler pattern or a smaller `tail` |
+
+Anything else: [open an issue](https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/issues). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Verifying Release Images
 
