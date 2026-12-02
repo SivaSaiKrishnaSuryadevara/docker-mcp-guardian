@@ -30,13 +30,21 @@ RUN groupadd --gid "${APP_GID}" guardian \
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 COPY --chown=root:root server.py .
+COPY --chown=root:root --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    GUARDIAN_ALLOW_WRITE=false
+    GUARDIAN_ALLOW_WRITE=false \
+    APP_UID=${APP_UID} \
+    APP_GID=${APP_GID}
 
-USER ${APP_UID}:${APP_GID}
+# No USER line: entrypoint.sh reads the Docker socket's group as root, then drops to
+# APP_UID with that group, no capabilities and no-new-privs before starting the server.
+# Starting with --user <uid>:<gid> skips the root step entirely.
+
+# Ownership marker for the official MCP Registry (registry.modelcontextprotocol.io).
+LABEL io.modelcontextprotocol.server.name="io.github.SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
 
 # stdio transport: the MCP client launches this with `docker run -i`.
-ENTRYPOINT ["python", "/app/server.py"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

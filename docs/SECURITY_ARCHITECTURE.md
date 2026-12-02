@@ -82,7 +82,7 @@ No tool creates, executes in, stops, removes, or prunes containers, images, volu
 
 ### Container deployment
 
-The provided `Dockerfile` runs as a non-root user (UID/GID 10001) with the socket's group added via `DOCKER_GID`. `docker-compose.yml` sets `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, and `tty: false` (a TTY would corrupt the JSON-RPC stream).
+The provided image runs the server as a non-root user (UID/GID 10001). Its entrypoint starts as root only to read the GID of the mounted socket, then uses `setpriv` to switch to UID 10001 with that group, an empty capability bounding set and `no-new-privs` before the server starts. Starting the container with `--user` skips the root step; `docker-compose.yml` does this and adds the socket's group with `group_add`. `docker-compose.yml` sets `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, and `tty: false` (a TTY would corrupt the JSON-RPC stream).
 
 ## 4. Verification & Testing
 
