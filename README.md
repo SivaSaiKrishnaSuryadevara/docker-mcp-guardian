@@ -16,6 +16,17 @@ A security-hardened Model Context Protocol (MCP) server written in Python with F
 
 The install buttons add the signed container with the Docker socket mounted; that works with Docker Desktop and rootful Docker on Linux. For `uvx` or rootless Docker, see [Quickstart](#quickstart).
 
+## Tools
+
+| Tool | What it returns | Writes? |
+|---|---|---|
+| `list_containers` | Name, image, status, health and restart count for each container | No |
+| `inspect_container` | State, ports, mounts, labels and restart policy; environment variable **keys only** | No |
+| `get_container_logs` | Recent log lines, with an optional time-bounded anomaly scan | No |
+| `container_stats` | One sample of CPU %, memory, network and block I/O, and PIDs (like `docker stats --no-stream`) | No |
+| `container_health` | Health-check status, failing streak and the last 5 probe results (output truncated) | No |
+| `safe_restart_container` | Restarts a container only when `GUARDIAN_ALLOW_WRITE=true` and the name passes the deny/allow lists | Yes, gated |
+
 ## Core Capabilities & Safeguards
 
 - **Read-Only by Default:** Mutation tools (`safe_restart_container`) reject calls before touching the Docker socket unless `GUARDIAN_ALLOW_WRITE=true` is explicitly set.

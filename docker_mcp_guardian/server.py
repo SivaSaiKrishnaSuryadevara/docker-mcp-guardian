@@ -257,6 +257,72 @@ def scan_log_anomalies(text: str, pattern: str | None = None) -> dict[str, Any]:
     }
 
 
+MAX_HEALTH_LOG_ENTRIES = 5
+MAX_HEALTH_OUTPUT_CHARS = 500
+
+
+def summarize_stats(raw: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a one-shot ``docker stats`` sample to the numbers ``docker stats`` prints.
+
+    CPU percent uses the delta between the sample and its pre-sample, scaled by the
+    number of online CPUs; it is ``None`` when the daemon has no previous sample (a
+    stopped container). Memory excludes the inactive file cache, as the CLI does.
+    """
+    cpu, pre = raw.get("cpu_stats") or {}, raw.get("precpu_stats") or {}
+    cpu_delta = (cpu.get("cpu_usage") or {}).get("total_usage", 0) - (pre.get("cpu_usage") or {}).get("total_usage", 0)
+    system_delta = (cpu.get("system_cpu_usage") or 0) - (pre.get("system_cpu_usage") or 0)
+    online = cpu.get("online_cpus") or len((cpu.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
+    cpu_percent = round(cpu_delta / system_delta * online * 100, 2) if system_delta > 0 and cpu_delta >= 0 else None
+
+    mem = raw.get("memory_stats") or {}
+    mem_stats = mem.get("stats") or {}
+    cache = mem_stats.get("inactive_file", mem_stats.get("total_inactive_file", 0))
+    usage = max(0, (mem.get("usage") or 0) - cache) if mem.get("usage") is not None else None
+    limit = mem.get("limit") or None
+    mem_percent = round(usage / limit * 100, 2) if usage is not None and limit else None
+
+    rx = sum((n or {}).get("rx_bytes", 0) for n in (raw.get("networks") or {}).values())
+    tx = sum((n or {}).get("tx_bytes", 0) for n in (raw.get("networks") or {}).values())
+    blk = (raw.get("blkio_stats") or {}).get("io_service_bytes_recursive") or []
+    blk_read = sum(e.get("value", 0) for e in blk if str(e.get("op", "")).lower() == "read")
+    blk_write = sum(e.get("value", 0) for e in blk if str(e.get("op", "")).lower() == "write")
+
+    return {
+        "cpu_percent": cpu_percent,
+        "online_cpus": online,
+        "memory_usage_bytes": usage,
+        "memory_limit_bytes": limit,
+        "memory_percent": mem_percent,
+        "network_rx_bytes": rx,
+        "network_tx_bytes": tx,
+        "block_read_bytes": blk_read,
+        "block_write_bytes": blk_write,
+        "pids": (raw.get("pids_stats") or {}).get("current"),
+    }
+
+
+def summarize_health(state: dict[str, Any]) -> dict[str, Any]:
+    """The health-check status and its most recent probe results, newest first."""
+    health = state.get("Health")
+    if not health:
+        return {"configured": False, "status": None, "failing_streak": None, "recent_checks": []}
+    log_entries = (health.get("Log") or [])[-MAX_HEALTH_LOG_ENTRIES:]
+    return {
+        "configured": True,
+        "status": health.get("Status"),
+        "failing_streak": health.get("FailingStreak"),
+        "recent_checks": [
+            {
+                "start": e.get("Start"),
+                "end": e.get("End"),
+                "exit_code": e.get("ExitCode"),
+                "output": (e.get("Output") or "")[:MAX_HEALTH_OUTPUT_CHARS],
+            }
+            for e in reversed(log_entries)
+        ],
+    }
+
+
 def _summarize(container) -> dict[str, Any]:
     attrs = container.attrs or {}
     state = attrs.get("State", {})
@@ -352,6 +418,38 @@ def get_container_logs(container: str, tail: int = 200, anomaly_regex: str | Non
             "lines": lines[-MAX_RETURNED_LINES:],
             "scan": scan,
         }
+
+    return _run(action)
+
+
+@mcp.tool()
+def container_stats(container: str) -> dict[str, Any]:
+    """One sample of CPU, memory, network, block I/O and PIDs, like `docker stats --no-stream`. Read-only."""
+    if bad := _validate_ref(container):
+        return bad
+
+    def action(c):
+        obj = c.containers.get(container)
+        return {
+            "ok": True,
+            "container": obj.name,
+            "status": obj.status,
+            "stats": summarize_stats(obj.stats(stream=False)),
+        }
+
+    return _run(action)
+
+
+@mcp.tool()
+def container_health(container: str) -> dict[str, Any]:
+    """A container's health-check status, failing streak and last 5 probe results (output truncated). Read-only."""
+    if bad := _validate_ref(container):
+        return bad
+
+    def action(c):
+        obj = c.containers.get(container)
+        state = (obj.attrs or {}).get("State", {})
+        return {"ok": True, "container": obj.name, "status": obj.status, "health": summarize_health(state)}
 
     return _run(action)
 
