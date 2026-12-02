@@ -30,6 +30,7 @@ RUN groupadd --gid "${APP_GID}" guardian \
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 COPY --chown=root:root server.py .
+COPY --chown=root:root docker_mcp_guardian ./docker_mcp_guardian
 COPY --chown=root:root --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
 ENV PATH="/opt/venv/bin:$PATH" \

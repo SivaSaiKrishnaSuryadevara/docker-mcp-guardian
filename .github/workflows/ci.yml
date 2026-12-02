@@ -30,7 +30,7 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Type check
-        run: mypy server.py
+        run: mypy docker_mcp_guardian
 
   test:
     runs-on: ubuntu-24.04

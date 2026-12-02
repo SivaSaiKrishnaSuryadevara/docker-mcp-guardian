@@ -1,3 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "docker-mcp-guardian"
+dynamic = ["version"]
+description = "Read-only-by-default Docker MCP server: inspect, logs and gated restarts with secret redaction."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Siva Sai Krishna Suryadevara" }]
+keywords = ["mcp", "model-context-protocol", "docker", "ai-agents", "security"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = [
+    "mcp>=1.30.0,<2",
+    "docker>=7.2.0",
+    "regex>=2026.9.29",
+    "pydantic>=2.14.1",
+]
+
+[project.scripts]
+docker-mcp-guardian = "docker_mcp_guardian.server:main"
+
+[project.urls]
+Homepage = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
+Source = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
+Issues = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/issues"
+Security = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/security/policy"
+
+[tool.hatch.version]
+path = "docker_mcp_guardian/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["docker_mcp_guardian"]
+
+[tool.hatch.build.targets.sdist]
+include = ["docker_mcp_guardian", "tests", "README.md", "LICENSE", "SECURITY.md"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py310"
@@ -15,4 +68,4 @@ python_version = "3.10"
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["server"]
+source = ["docker_mcp_guardian"]
