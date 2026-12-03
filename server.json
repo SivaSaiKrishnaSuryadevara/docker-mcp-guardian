@@ -7,12 +7,12 @@
     "url": "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian",
     "source": "github"
   },
-  "version": "0.2.0",
+  "version": "0.2.1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "docker-mcp-guardian",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -31,7 +31,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/sivasaikrishnasuryadevara/docker-mcp-guardian:0.2.0",
+      "identifier": "ghcr.io/sivasaikrishnasuryadevara/docker-mcp-guardian:0.2.1",
       "runtimeHint": "docker",
       "transport": {
         "type": "stdio"

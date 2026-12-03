@@ -14,12 +14,14 @@ import re
 import stat
 import sys
 import time
-from typing import Any
+from typing import Annotated, Any
 
 import docker
 import regex
 from docker.errors import APIError, DockerException, NotFound
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
+from pydantic import Field
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
@@ -41,6 +43,17 @@ COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
 
 mcp = FastMCP("docker-mcp-guardian")
+
+# Tool annotations tell MCP clients which calls change state, so they can skip
+# confirmation for reads and ask before a restart. Guardian only talks to the
+# local Docker daemon, so no tool reaches an open world.
+READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+RESTART = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False)
+
+ContainerRef = Annotated[
+    str,
+    Field(description="Container name or ID, as shown by list_containers. Letters, digits, '_', '.', '-'; max 128."),
+]
 
 
 # ---------------------------------------------------------------------------
@@ -388,14 +401,16 @@ def _summarize(container) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
-def list_containers(all: bool = False) -> dict[str, Any]:
+@mcp.tool(title="List containers", annotations=READ_ONLY)
+def list_containers(
+    all: Annotated[bool, Field(description="Include stopped containers. Default: running only.")] = False,
+) -> dict[str, Any]:
     """List containers (running only unless all=true). Read-only."""
     return _run(lambda c: {"ok": True, "containers": [_summarize(x) for x in c.containers.list(all=all)]})
 
 
-@mcp.tool()
-def inspect_container(container: str) -> dict[str, Any]:
+@mcp.tool(title="Inspect container", annotations=READ_ONLY)
+def inspect_container(container: ContainerRef) -> dict[str, Any]:
     """Inspect a container's state, config, and networking. Read-only; env values are redacted."""
     if bad := _validate_ref(container):
         return bad
@@ -426,8 +441,17 @@ def inspect_container(container: str) -> dict[str, Any]:
     return _run(action)
 
 
-@mcp.tool()
-def get_container_logs(container: str, tail: int = 200, anomaly_regex: str | None = None) -> dict[str, Any]:
+@mcp.tool(title="Get container logs", annotations=READ_ONLY)
+def get_container_logs(
+    container: ContainerRef,
+    tail: Annotated[int, Field(description="Number of most recent log lines to read, 1-5000.")] = 200,
+    anomaly_regex: Annotated[
+        str | None,
+        Field(
+            description="Regex for lines to flag, max 512 chars. Default flags error, exception, fatal, OOM, timeouts."
+        ),
+    ] = None,
+) -> dict[str, Any]:
     """Fetch the last `tail` log lines and scan them for error anomalies. Read-only."""
     if bad := _validate_ref(container):
         return bad
@@ -466,8 +490,8 @@ def get_container_logs(container: str, tail: int = 200, anomaly_regex: str | Non
     return _run(action)
 
 
-@mcp.tool()
-def container_stats(container: str) -> dict[str, Any]:
+@mcp.tool(title="Container resource stats", annotations=READ_ONLY)
+def container_stats(container: ContainerRef) -> dict[str, Any]:
     """One sample of CPU, memory, network, block I/O and PIDs, like `docker stats --no-stream`. Read-only."""
     if bad := _validate_ref(container):
         return bad
@@ -484,8 +508,8 @@ def container_stats(container: str) -> dict[str, Any]:
     return _run(action)
 
 
-@mcp.tool()
-def container_health(container: str) -> dict[str, Any]:
+@mcp.tool(title="Container health checks", annotations=READ_ONLY)
+def container_health(container: ContainerRef) -> dict[str, Any]:
     """A container's health-check status, failing streak and last 5 probe results (output truncated). Read-only."""
     if bad := _validate_ref(container):
         return bad
@@ -498,7 +522,7 @@ def container_health(container: str) -> dict[str, Any]:
     return _run(action)
 
 
-@mcp.tool()
+@mcp.tool(title="List images", annotations=READ_ONLY)
 def list_images() -> dict[str, Any]:
     """List local images with tags, size and creation time (up to 500). Read-only."""
 
@@ -518,7 +542,7 @@ def list_images() -> dict[str, Any]:
     return _run(action)
 
 
-@mcp.tool()
+@mcp.tool(title="List Compose projects", annotations=READ_ONLY)
 def list_compose_projects() -> dict[str, Any]:
     """Containers grouped by Docker Compose project and service, with status counts. Read-only."""
     return _run(
@@ -529,8 +553,13 @@ def list_compose_projects() -> dict[str, Any]:
     )
 
 
-@mcp.tool()
-def container_events(since_minutes: int = 15, container: str | None = None) -> dict[str, Any]:
+@mcp.tool(title="Recent container events", annotations=READ_ONLY)
+def container_events(
+    since_minutes: Annotated[int, Field(description="How far back to look, in minutes; clamped to 1-1440.")] = 15,
+    container: Annotated[
+        str | None, Field(description="Only events for this container name or ID. Default: all containers.")
+    ] = None,
+) -> dict[str, Any]:
     """Recent container events (start, die, oom, health_status, restart...), newest first, max 200. Read-only.
 
     since_minutes is clamped to 1-1440. Exec events report the action only, never the command.
@@ -561,8 +590,11 @@ def container_events(since_minutes: int = 15, container: str | None = None) -> d
     return _run(action)
 
 
-@mcp.tool()
-def safe_restart_container(container: str, timeout: int = 10) -> dict[str, Any]:
+@mcp.tool(title="Restart container (guarded)", annotations=RESTART)
+def safe_restart_container(
+    container: ContainerRef,
+    timeout: Annotated[int, Field(description="Seconds to wait for a clean stop before killing, 0-120.")] = 10,
+) -> dict[str, Any]:
     """Restart a container only if write mode is enabled and its name passes the deny/allow guard."""
     if bad := _validate_ref(container):
         return bad
