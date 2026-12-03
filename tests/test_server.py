@@ -677,3 +677,27 @@ def test_all_tools_registered():
         "list_compose_projects",
         "container_events",
     }
+
+
+def _listed_tools():
+    import asyncio
+
+    return {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+
+
+def test_every_tool_parameter_is_described():
+    for name, tool in _listed_tools().items():
+        for param, schema in tool.inputSchema.get("properties", {}).items():
+            assert schema.get("description"), f"{name}.{param} has no description"
+
+
+def test_tool_annotations_mark_reads_and_the_restart():
+    tools = _listed_tools()
+    for name, tool in tools.items():
+        ann = tool.annotations
+        assert ann is not None and tool.title, name
+        assert ann.openWorldHint is False
+        if name == "safe_restart_container":
+            assert (ann.readOnlyHint, ann.destructiveHint) == (False, True)
+        else:
+            assert (ann.readOnlyHint, ann.destructiveHint, ann.idempotentHint) == (True, False, True), name
