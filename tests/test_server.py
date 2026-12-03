@@ -526,7 +526,7 @@ class TestStatsAndHealthTools:
         container.stats.return_value = make_stats()
         client.containers.get.return_value = container
 
-        out = server.container_stats("web-api")
+        out = server.get_container_stats("web-api")
 
         assert out["ok"] is True
         assert out["stats"]["cpu_percent"] == 20.0
@@ -539,7 +539,7 @@ class TestStatsAndHealthTools:
         attrs = {"State": {"Health": {"Status": "unhealthy", "FailingStreak": 3, "Log": checks}}}
         client.containers.get.return_value = make_container(attrs=attrs)
 
-        out = server.container_health("web-api")
+        out = server.get_container_health("web-api")
 
         health = out["health"]
         assert health["configured"] is True
@@ -550,16 +550,16 @@ class TestStatsAndHealthTools:
 
     def test_health_without_healthcheck(self, client):
         client.containers.get.return_value = make_container(attrs={"State": {"Status": "running"}})
-        health = server.container_health("web-api")["health"]
+        health = server.get_container_health("web-api")["health"]
         assert health == {"configured": False, "status": None, "failing_streak": None, "recent_checks": []}
 
-    @pytest.mark.parametrize("tool", ["container_stats", "container_health"])
+    @pytest.mark.parametrize("tool", ["get_container_stats", "get_container_health"])
     def test_invalid_ref_never_reaches_docker(self, tool, client):
         out = getattr(server, tool)("../etc; rm -rf /")
         assert out["error"]["code"] == "invalid_container_ref"
         client.containers.get.assert_not_called()
 
-    @pytest.mark.parametrize("tool", ["container_stats", "container_health"])
+    @pytest.mark.parametrize("tool", ["get_container_stats", "get_container_health"])
     def test_missing_container_is_structured_error(self, tool, client):
         client.containers.get.side_effect = NotFound("gone")
         assert getattr(server, tool)("ghost")["error"]["code"] == "not_found"
@@ -628,7 +628,7 @@ class TestImagesComposeEvents:
                 ev("die", "web-api", 1_800_000_020, exitCode="137", signal="9"),
             ]
         )
-        out = server.container_events(since_minutes=30, container="web-api")
+        out = server.get_container_events(since_minutes=30, container="web-api")
         assert [e["action"] for e in out["events"]] == ["die", "exec_start", "start"]
         assert "hunter2" not in str(out)
         assert out["events"][0]["exit_code"] == "137"
@@ -641,11 +641,11 @@ class TestImagesComposeEvents:
     @pytest.mark.parametrize("given, used", [(0, 1), (-5, 1), (99999, 1440), (60, 60)])
     def test_event_window_is_clamped(self, client, given, used):
         client.events.return_value = iter([])
-        assert server.container_events(since_minutes=given)["since_minutes"] == used
+        assert server.get_container_events(since_minutes=given)["since_minutes"] == used
 
     def test_events_reject_bad_input_before_docker(self, client):
-        assert server.container_events(container="../x")["error"]["code"] == "invalid_container_ref"
-        assert server.container_events(since_minutes="soon")["error"]["code"] == "invalid_argument"
+        assert server.get_container_events(container="../x")["error"]["code"] == "invalid_container_ref"
+        assert server.get_container_events(since_minutes="soon")["error"]["code"] == "invalid_argument"
         client.events.assert_not_called()
 
     def test_events_capped(self, client):
@@ -655,7 +655,7 @@ class TestImagesComposeEvents:
                 for i in range(server.MAX_EVENTS + 5)
             ]
         )
-        out = server.container_events()
+        out = server.get_container_events()
         assert len(out["events"]) == server.MAX_EVENTS and out["truncated"] is True
 
 
@@ -671,11 +671,11 @@ def test_all_tools_registered():
         "inspect_container",
         "get_container_logs",
         "safe_restart_container",
-        "container_stats",
-        "container_health",
+        "get_container_stats",
+        "get_container_health",
         "list_images",
         "list_compose_projects",
-        "container_events",
+        "get_container_events",
     }
 
 

@@ -491,7 +491,7 @@ def get_container_logs(
 
 
 @mcp.tool(title="Container resource stats", annotations=READ_ONLY)
-def container_stats(container: ContainerRef) -> dict[str, Any]:
+def get_container_stats(container: ContainerRef) -> dict[str, Any]:
     """One sample of CPU, memory, network, block I/O and PIDs, like `docker stats --no-stream`. Read-only."""
     if bad := _validate_ref(container):
         return bad
@@ -509,7 +509,7 @@ def container_stats(container: ContainerRef) -> dict[str, Any]:
 
 
 @mcp.tool(title="Container health checks", annotations=READ_ONLY)
-def container_health(container: ContainerRef) -> dict[str, Any]:
+def get_container_health(container: ContainerRef) -> dict[str, Any]:
     """A container's health-check status, failing streak and last 5 probe results (output truncated). Read-only."""
     if bad := _validate_ref(container):
         return bad
@@ -554,7 +554,7 @@ def list_compose_projects() -> dict[str, Any]:
 
 
 @mcp.tool(title="Recent container events", annotations=READ_ONLY)
-def container_events(
+def get_container_events(
     since_minutes: Annotated[int, Field(description="How far back to look, in minutes; clamped to 1-1440.")] = 15,
     container: Annotated[
         str | None, Field(description="Only events for this container name or ID. Default: all containers.")
