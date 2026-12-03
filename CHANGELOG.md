@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-03)
 
 **Breaking:** three tools are renamed to follow the verb-first naming of the others. Update any prompts, allow-lists or client configs that name them:
 
