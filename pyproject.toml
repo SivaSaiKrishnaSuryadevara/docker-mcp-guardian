@@ -39,6 +39,7 @@ docker-mcp-guardian = "docker_mcp_guardian.server:main"
 
 [project.urls]
 Homepage = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
+Documentation = "https://guardian.sivasaikrishnasuryadevara.com"
 Source = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian"
 Issues = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/issues"
 Security = "https://github.com/SivaSaiKrishnaSuryadevara/docker-mcp-guardian/security/policy"
